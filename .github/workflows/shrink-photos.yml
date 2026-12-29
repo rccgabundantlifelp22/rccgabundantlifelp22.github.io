@@ -1,0 +1,34 @@
+name: Shrink new photos
+on:
+  push:
+    branches: [main]
+    paths: ['highlights/**', 'sunday/**', 'images/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: shrink-photos
+jobs:
+  shrink:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resize photos larger than 1400px
+        run: |
+          command -v mogrify || { sudo apt-get update && sudo apt-get install -y imagemagick; }
+          find highlights sunday images -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) -print0 |
+          while IFS= read -r -d '' f; do
+            side=$(identify -format '%[fx:max(w,h)]\n' "$f" | head -n1) || continue
+            if [ "$side" -gt 1400 ]; then mogrify -auto-orient -resize '1400x1400>' -strip -quality 80 "$f"; fi
+          done
+      - name: Save and republish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "photo-shrinker"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -am "Shrink new photos"
+          git pull --rebase
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
